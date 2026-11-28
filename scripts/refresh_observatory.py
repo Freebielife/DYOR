@@ -77,6 +77,8 @@ def refresh() -> dict:
             snap["errors"] = sorted(errors)
             print(key, "UNAVAILABLE", type(exc).__name__, str(exc)[:200], flush=True)
 
+    stage("trades", lambda previous: trades.collect(previous, now - trade_history.YEAR,
+                                                      now, max_pages=35))
     stage("holders", lambda _: {**assets.holders(), "asOf": now})
     if service_registry.update(snap, now, observatory.KNOWN_SERVICES):
         errors.add("serviceRegistry")
@@ -92,9 +94,9 @@ def refresh() -> dict:
     stage("burns", collect_burns, interval=1800)
     stage("zeroBurns", lambda previous: observatory.zero_burns(previous, now),
           interval=6*3600)
-    stage("trades", lambda previous: trades.collect(previous, now - trade_history.YEAR,
-                                                      now, max_pages=35))
-    if trade_history.refresh(snap, now, save=save):
+    if "trades" in errors:
+        print("History backfill postponed until live trades recover", flush=True)
+    elif trade_history.refresh(snap, now, save=save):
         errors.add("tradeHistory")
     else:
         errors.discard("tradeHistory")

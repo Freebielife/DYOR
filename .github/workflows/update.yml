@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 20
       - name: Validate engine
         run: |
-          python3 -m unittest tests.test_trade_history tests.test_service_registry tests.test_refresh_sources
+          python3 -m unittest tests.test_trade_history tests.test_service_registry tests.test_refresh_sources tests.test_rate_limit
           node --check web/app.js
           node --test tests/*.test.cjs
       - name: Collect on-chain data
@@ -40,5 +40,7 @@ jobs:
           python3 verify.py
           python3 scripts/publish_snapshot.py
       - name: Report partial collection
-        if: steps.collect.outcome == 'failure'
-        run: exit 1
+        if: always() && steps.collect.outcome != 'skipped'
+        run: |
+          if [ "${{ steps.collect.outcome }}" = "failure" ]; then exit 1; fi
+          python3 -c 'import json,sys; s=json.load(open("data/snapshot.json")); print("Incomplete sources:",s.get("errors",[])); sys.exit(bool(s.get("errors")))'

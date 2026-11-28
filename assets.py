@@ -3,6 +3,7 @@ import json
 import re
 import time
 from decimal import Decimal
+from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -17,8 +18,35 @@ DECIMALS = 15
 HOLDER_LIMIT = 100
 
 
+# Pace public TonAPI requests and respect server-supplied cooldowns.
+_next_request = {}
+TONAPI_INTERVAL = 1.5
+MAX_RETRY_WAIT = 60
+
+
+def retry_delay(error, attempt):
+    delay = min(MAX_RETRY_WAIT, 8 * 2 ** attempt)
+    raw = error.headers.get("Retry-After") if error.headers else None
+    if raw:
+        try:
+            delay = max(delay, float(raw))
+        except ValueError:
+            try:
+                delay = max(delay, parsedate_to_datetime(raw).timestamp() - time.time())
+            except (ValueError, TypeError, OverflowError):
+                pass
+    return delay
+
+
 def fetch(path, attempts=3, *, api=API):
     for attempt in range(attempts):
+        wait = _next_request.get(api, 0) - time.monotonic()
+        if wait > MAX_RETRY_WAIT:
+            raise HTTPError(api + path, 429, "Server cooldown exceeds this refresh budget", None, None)
+        if wait > 0:
+            time.sleep(wait)
+        if api == API:
+            _next_request[api] = time.monotonic() + TONAPI_INTERVAL
         try:
             request = Request(api + path, headers={"Accept": "application/json", "User-Agent": "DYOR-data/1.0"})
             with urlopen(request, timeout=20) as response:
@@ -26,10 +54,17 @@ def fetch(path, attempts=3, *, api=API):
         except (HTTPError, URLError, TimeoutError, ConnectionError) as error:
             if isinstance(error, HTTPError) and error.code not in (408, 429, 500, 502, 503, 504):
                 raise
+            if isinstance(error, HTTPError) and error.code == 429:
+                delay = retry_delay(error, attempt)
+                _next_request[api] = max(_next_request.get(api, 0), time.monotonic() + delay)
+                if attempt + 1 == attempts or delay > MAX_RETRY_WAIT:
+                    raise
+                print(f"API rate limited; retrying after {delay:.1f}s", flush=True)
+                # The next loop waits on the shared cooldown, including other callers.
+                continue
             if attempt + 1 == attempts:
                 raise
             time.sleep(2 ** (attempt + 1))
-
 
 def raw_address(value):
     address = str(value).lower()
