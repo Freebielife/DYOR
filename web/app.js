@@ -226,7 +226,12 @@ let feedKind="all";
 texts.ru.russianChannel="Канал на русском";texts.en.russianChannel="Russian channel";
 texts.ru.projectChannel="Канал проекта";texts.en.projectChannel="Project channel";
 const $=id=>document.getElementById(id);
-let snapshot=JSON.parse($("snapshot").textContent), lang="ru", period=1, ranking="holders", sellerDays=1, expanded=false, currency="TON";
+function decodeEmbeddedSnapshot(text){
+ const obj=JSON.parse(text);
+ if(obj.codec!=="dict-v1")return obj;
+ return JSON.parse(obj.packed.replace(/"(?:\\.|[^"\\])*"|~([0-9]+)~/g,(token,index)=>index===undefined?token:obj.dictionary[Number(index)]));
+}
+let snapshot=decodeEmbeddedSnapshot($("snapshot").textContent), lang="ru", period=1, ranking="holders", sellerDays=1, expanded=false, currency="TON";
 let syncState={phase:"idle",checkedAt:0};
 try{lang=localStorage.getItem("observatory-dyor-906697a57af1-lang")==="en"?"en":"ru";currency=localStorage.getItem("observatory-dyor-906697a57af1-currency")==="USD"?"USD":"TON"}catch{}
 const t=key=>texts[lang][key], day=86400, ranges=[3600,day,7*day,30*day,182*day,365*day];
