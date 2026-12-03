@@ -54,4 +54,4 @@ jobs:
         if: always() && steps.collect.outcome != 'skipped'
         run: |
           if [ "${{ steps.collect.outcome }}" = "failure" ]; then exit 1; fi
-          python3 -c 'import json,sys; s=json.load(open("data/snapshot.json")); print("Incomplete sources:",s.get("errors",[])); sys.exit(bool(s.get("errors")))'
+          python3 -m scripts.refresh_report
